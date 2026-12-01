@@ -39,8 +39,11 @@ Done for **CEF 156.0.31+ge603d97 windows64 in v019** (2026-11-20, on the Windows
 `6AF37C981346D000`, checked against the shipped DLL's CodeView record; 348.9 MB `.sym`: 644 094 FUNC, 21 585 PUBLIC,
 556 227 STACK CFI INIT), chrome_elf.dll, dxcompiler.dll, vk_swiftshader.dll, vulkan-1.dll, bootstrap.exe,
 bootstrapc.exe. Each **binary** was dumped with its PDB beside it (see Traps). The `*_release_symbols.zip` and
-`*_debug_symbols.zip` made by automate-git are kept in `C:\cef156-symbols` on that machine (they live only in
-`<download-dir>/chromium/src/cef/binary_distrib/`, not in `output/`).
+`*_debug_symbols.zip` made by automate-git live only in `<download-dir>/chromium/src/cef/binary_distrib/`, not in
+`output/`. ⚠️ This file used to say they were kept in `C:\cef156-symbols` on the Windows build machine: on 2026-12-01
+that folder did not exist and the only copy was still on `CEF-WIN`. They were copied there that day, before the
+switch to branch 7871 (`…_windows64.zip` 408 957 398 bytes, SHA-256 `F729B111…`, `…_debug_symbols.zip` 837 142 916,
+`3DFB7871…`, `…_release_symbols.zip` 723 472 394, `5EA2FFC8…`; same hashes on both ends).
 
 Done for **CEF 156.0.31+ge603d97 macosarm64 and macosx64 in v019** (2026-11-21, on the Mac mini, `dump_syms` 2.3.9,
 `dump_syms --store <dir> <name>.dSYM <binary>` per module, each binary/dSYM pair checked by UUID first):
@@ -50,6 +53,25 @@ ANGLE is inside the framework). Framework: arm64 id `4C4C446055553144A1576FDA046
 707 443 FUNC, 698 919 STACK CFI INIT, 21 s, 3.5 GB RAM), x86_64 id `4C4C443F55553144A12BB98CB4EE0FA00` (376.9 MB:
 733 383 FUNC, 459 297 STACK CFI INIT, 18 s, 3.6 GB RAM). The dSYMs stay in
 `<download-dir>/chromium/src/cef/binary_distrib/*_release_symbols` on `CEF-MACOS`.
+
+Done for **CEF 150.0.11+gb887805 rebuilt with the 156 options, linux64, for `v019`** (2026-12-01, `dump_syms` on
+the unstripped `output/…_linux64/Release/`, same file name as the v014 set, different content):
+`…_linux64_breakpad_symbols.zip` (35.3 MB) holds `libcef.so` (id `AA639D9217579B56C41D02789CF514F80`, `INFO CODE_ID`
+= its GNU Build ID `929d63aa…`; 14.5 s, 3.2 GB RAM, 593 MB `.sym`: 6 068 FUNC, 650 896 PUBLIC, 1 968 753 STACK CFI
+INIT), `libEGL.so`, `libGLESv2.so` and `libvk_swiftshader.so` (150 still ships ANGLE beside libcef). Every module id
+was checked against the GNU Build ID of the stripped copy a downstream application ships (identical).
+Contrary to the 2026-10-22 trap below, this libcef **does** carry a GNU Build ID and the id is derived from it — so
+did the v014 libcef (`28749ab5…`, read with `file -L` on 2026-11-30); the trap's "no GNU Build ID" is to re-check.
+
+Done for **CEF 150.0.11+gb887805 rebuilt with the 156 options, windows64, in `v019`** (2026-12-01, on the Windows
+build machine, `dump_syms` 2.3.9, each Release binary dumped with its PDB beside it): `…_windows64_breakpad_symbols.zip`
+(63.8 MB, SHA-256 `cd1955c9…`) holds libcef.dll (id `207505242FC165A14C4C44205044422E1`, code id `6A4D3F4D11B65000`;
+331 MB `.sym`: 611 396 FUNC, 525 718 STACK CFI INIT — the v014 150 set had 0), libEGL.dll, libGLESv2.dll, chrome_elf.dll,
+dxcompiler.dll, vk_swiftshader.dll, vulkan-1.dll, bootstrap.exe, bootstrapc.exe. Every id and code id was re-read from
+the CodeView record and PE header of the binaries inside the published archive (identical). `d3dcompiler_47.dll` and
+`dxil.dll` (Microsoft redistributables, no PDB in `release_symbols`) have no symbols. The `*_release_symbols.zip`
+(693 474 530 bytes, `597F045F…`) and `*_debug_symbols.zip` (780 848 299 bytes, `60266F73…`) were copied to
+`C:\cef150pc-symbols` on the build machine right after the build (same hashes on both ends), off the checkout.
 
 ## What remains
 
@@ -63,6 +85,14 @@ ANGLE is inside the framework). Framework: arm64 id `4C4C446055553144A1576FDA046
   build already in users' hands can never be made again (a rebuild does not give the same module ids).
 
 ## ⚠️ Traps (measured 2026-10-22)
+
+- **A CEF branch switch wipes `binary_distrib`** (read in automate-git.py, 2026-12-01): when the CEF checkout
+  changes, automate-git deletes `chromium/src/cef` (lines ~1535-1539), and with it `cef/binary_distrib/`, where the
+  Windows `*_release_symbols` PDBs and the macOS `*_release_symbols` dSYMs live. Copy them off the checkout BEFORE
+  building another branch on the same tree. The Linux debug material is safe: it is the unstripped
+  `output/…_linux64/Release/`, outside the checkout. (The same switch moves `chromium/src/out` to
+  `<download-dir>/out_<old branch>` and moves an existing `out_<new branch>` back in, lines ~1551-1556 and
+  ~1603-1604: an old `out` of the target branch is reused, so the rebuild is incremental.)
 
 - **Linux**: the distribution's `Release/libcef.so` keeps its DWARF (`symbol_level=1`, 2 GB) — dump it, not the
   shipped stripped copy (277 MB, publics only). Its Breakpad module id equals the stripped one

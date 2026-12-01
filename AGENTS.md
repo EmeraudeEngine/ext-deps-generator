@@ -536,6 +536,12 @@ For libraries that use Meson as their build system (e.g., harfbuzz). The builder
 > plus optional `blocked-by` / `tags`. An ambiguous inherited item is **asked about**, never
 > guessed.
 
+## Run history — `docs/rundb/`, one file per run
+
+Measurements, validations on another machine, A/B comparisons and test series, one frozen file per
+run, hardware described without host names (`docs/rundb/README.md`). A trap or a decision a run
+reveals is also written here or in the topic doc, which link back to the run file.
+
 ## CLI Usage
 ```bash
 python build.py                              # Build all
@@ -636,7 +642,13 @@ standalone script.
    Versus the shared cage it costs a non-constant cage base, and it is not the mode
    Chrome ships (V8's own partition_alloc, which multi-cage forbids, is off in every
    Chromium build anyway); a shared-cage
-   trial is planned (`docs/todo/cef-v8-shared-cage-trial.md`). Source references in
+   trial is planned (`docs/todo/cef-v8-shared-cage-trial.md`). ⚠️ Measured 2026-11-30: a
+   downstream WebGL render-and-readback loop runs ~11 % slower on linux64 v019 than on CEF 150
+   (`docs/rundb/2026-11-30-multi-cef-156-render-loop-regression.md`). V8 is NOT the cause: the
+   same CEF 156 tree rebuilt with the shared cage, and again without pointer compression, measured
+   the same as v019 (`docs/rundb/2026-11-30-rtx-3070-ti-cef-156-shared-vs-multi-cage.md`,
+   `…-pointer-compression-off.md`); the cost is in Chromium 156 itself
+   (`docs/todo/cef-156-webgl-render-loop-slower-than-150.md`). Source references in
    `BASE_GN_DEFINES`.
    ⚠️ **macOS is the exception: shared cage** (`PLATFORM_GN_DEFINES["macos"]`, owner
    decision 2026-11-20). Multi-cage without the sandbox cannot run on Apple silicon:
@@ -815,7 +827,7 @@ python build_cef.py --clean             # remove output/*.cef.* folders (NOT the
   (their `processByPid` gives each process's parent and resident size).
   `build_cef.py` now applies `apply_memory_limits()` wherever RAM / 2.5 GiB < cores:
   `SISO_LIMITS=local=<RAM/2.5>` (6 on 16 GB) and `BLINK_BINDINGS_POOL_SIZE=2`, read by
-  `patches/chromium/blink-bindings-pool-size.patch`. Inert on the Linux (128 GB) and
+  `patches/chromium/<branch>/blink-bindings-pool-size.patch`. Inert on the Linux (128 GB) and
   Windows (80 GB) machines; a value already in the environment wins; the launch
   summary prints them (`Memory limits :`). The `gclient sync` of a version bump is the
   other memory peak there (up to 51 `git` processes, jetsam kills, no panic):
@@ -987,6 +999,52 @@ two platform floors moved upstream:
 | `windows64` | on `v019` with its `_breakpad_symbols.zip` (WIN-LONDNOIR, 2026-11-20, VS 2022 17.14 + SDK 10.0.28000.2957, 7 h 16 min for Debug + Release; `.tar.bz2` 371960940 bytes, SHA-256 `a388e4cfa1c6093a6f7aa67ec29c3f25f6ab85082596b76dbfa57a62dfa76a36`; no `libEGL.dll` / `libGLESv2.dll`, ANGLE is inside `libcef.dll` as on Linux) |
 | `macosx64` | on `v019` with its `_breakpad_symbols.zip` (Mac mini M6 16 GB, cross-built on arm64, shared V8 cage, `SISO_LIMITS=local=6`; paused 2026-11-20 16:29 part-way through Debug, resumed 18:38, done 2026-11-21 00:52: Debug remainder ~3 h, Release from scratch ~3 h; `.tar.bz2` 369505398 bytes, SHA-256 `bb990467c799e82d75fa8a71d5292d55d9b93d29feea5eda94304f291da9da87`; `minos 13.0`; no `libEGL` / `libGLESv2`) |
 | `macosarm64` | on `v019` with its `_breakpad_symbols.zip` (Mac mini M6 16 GB, macOS 27.2.1, 2026-11-20, shared V8 cage, `SISO_LIMITS=local=6`, Debug + Release ~6 h after the cage switch; `.tar.bz2` 320365948 bytes, SHA-256 `b6c94f6bd0792c5f024974343db9d5c6a7f8053ca8957d4751a3664b2698c07a`; `minos 13.0`; no `libEGL` / `libGLESv2`, ANGLE is inside the framework; renderer verified: a downstream application ran on it, owner, 2026-11-21 — the first run of the shared cage outside `mksnapshot`) |
+
+**CEF 150 rebuilt with the 156 options, next to 156 on `v019`** (owner decision 2026-11-30,
+in progress): CEF/Chromium 156 made a downstream WebGL render-and-readback loop ~12 % slower
+than CEF 150 on linux64, and V8 was ruled out
+(`docs/todo/cef-156-webgl-render-loop-slower-than-150.md`), so `150.0.11+gb887805` is rebuilt
+on every OS with exactly the 156 GN arguments (pointer compression ON, multi-cage on Linux and
+Windows, shared cage on macOS, sandbox OFF) and the 150 patch set `patches/chromium/7871/`.
+**CEF 156 stays the CEF of every consumer** (owner, 2026-12-01): this 150 build is only a fallback,
+ready before a downstream release in case 156 has to be backed out — it is not a second supported
+CEF, and nothing switches to it by default. Command: the per-OS one below plus `--branch 7871 --checkout b887805`; on a
+checkout that holds 156, automate-git moves `out/` to `<download-dir>/out_8078`, moves an existing
+`<download-dir>/out_7871` back in (incremental rebuild), **deletes `chromium/src/cef` — so
+`binary_distrib/` and the 156 Windows PDBs / macOS dSYMs in it: copy them off first**
+(`docs/todo/cef-breakpad-symbols-in-release.md`), and the update phase syncs back to 150 (expect the CIPD `STALE` report and `--force-update` cases described
+above, in reverse).
+⚠️ **Windows: a reused `out/` can fail the first build step on a non-English Windows** (2026-12-01,
+`CEF-WIN`, fr-BE): the restored `out_7871` died at the first siso step of `Debug_GN_x64`,
+`//build/config/win:set_appcontainer_acls`, on a `UnicodeDecodeError` (byte `0x90`) in
+`testing/scripts/common.py`. The script runs `icacls <out dir>` with `universal_newlines` and compares
+its output with English strings (`CORRECT_ACL_VARIANTS`), so on a French Windows it never sees the ACL
+as correct and always re-grants; the grant of the earlier 150 build had left the localized ACE
+`AUTORITÉ DE PACKAGE D'APPLICATION\TOUS LES PACKAGES D'APPLICATION RESTREINTS`, whose `É` is printed in
+the console code page (cp850) and decodes neither as UTF-8 nor as cp1252. `PYTHONUTF8=1` makes it worse
+(more localized names fail). On top of that the `out/` folders belonged to the account of the PC that
+seeded the partition: without elevation `icacls /grant` and `/remove` are refused. A fresh `out/`
+(created by the current user, no ACE yet) builds — the 156 build on the same partition did. Cure
+chosen: move the old `out/` aside (`<download-dir>/stale-win-2026-12-01/chromium/src/out`, nothing
+deleted) and build from scratch (~8 h for Debug + Release).
+⚠️ **Same file names as the 150 archives of `v013` (unpatched) and `v014` (patched), different
+content** (owner decision: same name, on `v019`): a consumer that cached a `v014` archive under
+that name keeps it silently. Purge the cached `cef_binary_150.0.11+gb887805+chromium-150.0.7871.115_*`
+archive and its extracted tree before consuming the `v019` one, and check the `libcef`
+BuildID (`file -L …/Release/libcef.so`) against the table below.
+Each archive goes up with its `…_breakpad_symbols.zip` (still a manual step,
+`docs/todo/cef-breakpad-symbols-in-release.md`); 150 still ships `libEGL` / `libGLESv2` beside
+libcef, so they are dumped too.
+Measured before publishing (linux64, 2026-12-01): the 156 options cost nothing on 150 — 99.35 s vs
+97.91 s for the v014 build (within the spread), against 112.87 s on CEF 156
+(`docs/rundb/2026-12-01-rtx-3070-ti-cef-150-rebuilt-156-options.md`).
+
+| CEF 150 archive on `v019` | State |
+|---|---|
+| `linux64` | on `v019` with its `_breakpad_symbols.zip` (built and published 2026-12-01; URL download re-hashed identical): 811 256 508 bytes, SHA-256 `d5511ef1a98ccbb86f2bad60233c57152d42cf7227ee225dc947779e318df4ed`; Release `libcef.so` BuildID `929d63aa5717569bc41d02789cf514f87bb445cb` (`v014`: `28749ab5…`), Debug `2f3d9902e0a0575b8d4e376abe0599d086d7126c`; Chromium `25f5b661`, ANGLE `8d3c5a8`, 3 patches applied; `_breakpad_symbols.zip` 35 344 123 bytes, SHA-256 `a5dc1ca7e615383b359f121b8f42e9106f3bd4b96258466d57da165b4266e583` (libcef, libEGL, libGLESv2, libvk_swiftshader) |
+| `windows64` | on `v019` with its `_breakpad_symbols.zip` (built and published 2026-12-01; URL download re-hashed identical; Windows build machine, full build in a fresh `out/` after the ACL trap above, 9 h 19 for Debug + Release, multi-cage, args.gn read: `v8_enable_pointer_compression=true`, `v8_enable_pointer_compression_shared_cage=false`, `v8_enable_sandbox=false`; Chromium `25f5b661`, ANGLE `8d3c5a8`, CEF `b8878052`, 3 patches applied): 347 036 343 bytes, SHA-256 `639033334abf61b9ead7bb222acf4c8bffb9c85dbe230dbfdce17f8b590a9b41`; `_breakpad_symbols.zip` 63 808 802 bytes, SHA-256 `cd1955c9dd99d73ba332b71207f815d452f391de311b7d5429bcc99f4ac07581`, 9 modules each dumped from its binary with the PDB beside it, every id and `INFO CODE_ID` re-read from the shipped binary's CodeView record (identical); libcef.dll id `207505242FC165A14C4C44205044422E1`, code id `6A4D3F4D11B65000`, 611 396 FUNC, 525 718 STACK CFI INIT; `libEGL` / `libGLESv2` present; `d3dcompiler_47.dll` / `dxil.dll` (Microsoft redistributables, no PDB in `release_symbols`) not dumped. `*_release_symbols.zip` (693 474 530 bytes, `597F045F…`) and `*_debug_symbols.zip` (780 848 299 bytes, `60266F73…`) copied off the checkout on the build machine |
+| `macosx64` | to build — postponed (owner, 2026-12-01: the Mac is needed for other work); copy the 156 dSYMs out of `binary_distrib` first |
+| `macosarm64` | to build — postponed (owner, 2026-12-01: the Mac is needed for other work); copy the 156 dSYMs out of `binary_distrib` first |
 
 Per-OS command (same pins everywhere — `DEFAULT_CEF_BRANCH=8078`,
 `DEFAULT_CEF_CHECKOUT=e603d97`; `mallinfo-overflow` is inert outside glibc):

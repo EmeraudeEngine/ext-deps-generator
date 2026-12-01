@@ -35,6 +35,20 @@ sandbox cannot run on Apple silicon (code range in a cage reserved without `MAP_
 `AGENTS.md` § CEF, the macOS exception). So the trial's first data point is the
 macOS build; Linux and Windows stay multi-cage until this item is decided.
 
+## Performance: the cage mode makes no difference on linux64 (2026-11-30)
+
+A downstream application's WebGL render-and-readback loop (1692 layers, off-screen renderer,
+zero-copy readback) is ~11 % slower on the v019 linux64 archive than on CEF 150 (v014, compression
+OFF): `docs/rundb/2026-11-30-multi-cef-156-render-loop-regression.md`. It first looked like a cage
+effect (the multi-cage platforms slowed down, the shared-cage macOS build did not), but the
+decisive run refuted it: the v019 linux64 tree rebuilt locally with ONLY
+`v8_enable_pointer_compression_shared_cage=true` measured 112.3 s against 111.8 s for v019,
+alternated, 3 runs each — `docs/rundb/2026-11-30-rtx-3070-ti-cef-156-shared-vs-multi-cage.md`.
+So steps 1-2 below are done for linux64 PERFORMANCE (no gain); the shared cage also starts and
+runs without the sandbox on linux64. Memory was not compared. Pointer compression itself was
+ruled out the same day (`docs/rundb/2026-11-30-rtx-3070-ti-cef-156-pointer-compression-off.md`):
+the 11 % is Chromium 156's, followed in `docs/todo/cef-156-webgl-render-loop-slower-than-150.md`.
+
 ## What remains
 
 1. macOS is already shared cage (above). For Linux or Windows: build with
