@@ -76,6 +76,7 @@ from pathlib import Path
 
 from builder.chromium_patches import apply_all as apply_chromium_patches
 from builder.chromium_patches import discover_patches as discover_chromium_patches
+from builder.chromium_patches import MissingBranchPatchesError
 from builder.gclient_deps import verify_gclient_deps
 from builder.config import BuildConfig
 
@@ -825,7 +826,11 @@ def main() -> int:
     # Local source patches (Chromium, ANGLE, ...). Their mere presence forces
     # the two-phase automate-git run: they can only be applied between the
     # update and the build. See builder/chromium_patches.py.
-    chromium_patches = discover_chromium_patches(root_dir)
+    try:
+        chromium_patches = discover_chromium_patches(root_dir, args.branch)
+    except MissingBranchPatchesError as error:
+        print(f"\nError: {error}", file=sys.stderr)
+        return 1
     split_run = bool(chromium_patches) and not args.sync_only
 
     build_type_display = (
@@ -847,7 +852,7 @@ def main() -> int:
             f"({host_memory_gib():.0f} GiB RAM, {os.cpu_count()} cores)"
         )
     if chromium_patches:
-        print(f"  Local patches : {len(chromium_patches)} (patches/chromium/)")
+        print(f"  Local patches : {len(chromium_patches)} (patches/chromium/{args.branch}/)")
         for patch in chromium_patches:
             print(f"                  - {patch.name} -> {patch.target_dir}")
     for cfg in configs:
@@ -890,7 +895,7 @@ def main() -> int:
                     )
                     return 1
 
-                if not apply_chromium_patches(root_dir, download_dir, dry_run=args.dry_run):
+                if not apply_chromium_patches(root_dir, download_dir, args.branch, dry_run=args.dry_run):
                     print(
                         "\nError: a local Chromium patch did not apply — refusing to build.\n"
                         "  Building an unpatched tree would silently ship the very bugs those\n"

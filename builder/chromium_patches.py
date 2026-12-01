@@ -14,7 +14,8 @@ still succeeded, the archive still shipped, and the regression only surfaced in
 the field weeks later. That failure mode is the entire reason this module
 exists.
 
-Every such fix now lives as a patch file under `patches/chromium/`, versioned in
+Every such fix now lives as a patch file under `patches/chromium/<branch>/` (one
+set per CEF branch: `7871` = CEF 150, `8078` = CEF 156), versioned in
 this repository, applied here, and guarded by a `# target-commit:` annotation so
 that a source-revision drift is a **hard build error** instead of a silent
 no-op.
@@ -104,15 +105,35 @@ def _parse_headers(patch_file: Path) -> dict[str, str]:
     return headers
 
 
-def discover_patches(root_dir: Path) -> list[ChromiumPatch]:
-    """Return every patch under `patches/chromium/`, sorted by filename.
+class MissingBranchPatchesError(RuntimeError):
+    """`patches/chromium/` holds per-branch sets, but none for the branch being built."""
+
+
+def discover_patches(root_dir: Path, branch: str) -> list[ChromiumPatch]:
+    """Return every patch under `patches/chromium/<branch>/`, sorted by filename.
+
+    One sub-directory per CEF branch (the 3rd component of the Chromium version,
+    e.g. `7871` for 150, `8078` for 156): each set carries its own
+    `# target-commit:` guards, so a branch is never built with another branch's
+    patches. A branch without a set is a hard error, never "no patches" -- that
+    would silently ship an unpatched tree.
 
     Filenames drive the apply order, so a prefix (`10-`, `20-`) can be used if
     two patches ever have to touch the same file.
     """
-    patches_dir = root_dir / "patches" / PATCH_SUBDIR
-    if not patches_dir.is_dir():
+    patches_root = root_dir / "patches" / PATCH_SUBDIR
+    if not patches_root.is_dir():
         return []
+
+    patches_dir = patches_root / branch
+    if not patches_dir.is_dir():
+        known = sorted(p.name for p in patches_root.iterdir() if p.is_dir())
+        raise MissingBranchPatchesError(
+            f"no Chromium patch set for CEF branch {branch} under {patches_root} "
+            f"(sets present: {', '.join(known) or 'none'}). Port the patches of the "
+            f"closest branch into patches/{PATCH_SUBDIR}/{branch}/ (re-verify each one "
+            f"and update its '# target-commit:'), see patches/{PATCH_SUBDIR}/README.md."
+        )
 
     patches = []
     for path in sorted(patches_dir.glob("*.patch")):
@@ -222,13 +243,13 @@ def apply_patch(patch: ChromiumPatch, chromium_src: Path) -> bool:
     return True
 
 
-def apply_all(root_dir: Path, download_dir: Path, dry_run: bool = False) -> bool:
-    """Apply every `patches/chromium/*.patch` to the checkout under `download_dir`.
+def apply_all(root_dir: Path, download_dir: Path, branch: str, dry_run: bool = False) -> bool:
+    """Apply every `patches/chromium/<branch>/*.patch` to the checkout under `download_dir`.
 
     Returns False if any patch could not be applied. Every patch is attempted
     even after a failure, so one run surfaces every problem at once.
     """
-    patches = discover_patches(root_dir)
+    patches = discover_patches(root_dir, branch)
     if not patches:
         return True
 

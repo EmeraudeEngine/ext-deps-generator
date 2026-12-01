@@ -25,6 +25,23 @@ mechanism removes:
 | Rationale recorded | in nobody's memory | in the patch preamble |
 | Reviewable / diffable | no | yes, in git |
 
+## One set per CEF branch
+
+Patches live in `patches/chromium/<branch>/`, `<branch>` being the CEF branch number
+(the 3rd component of the Chromium version): `7871/` for CEF 150
+(`150.0.11+gb887805`, Chromium 150.0.7871.115), `8078/` for CEF 156
+(`156.0.31+ge603d97`, Chromium 156.0.8078.100). `build_cef.py --branch N` applies
+`N/` only, so each set keeps its own `# target-commit:` guards. A branch without a
+set is a hard error, never "no patches" (2026-11-30, when CEF 150 was rebuilt with
+the 156 options next to 156).
+
+Porting a set to another branch: copy the closest branch's patches, re-verify each
+one against the new source (`git show <commit>:<path>` reads a file of another
+revision without touching the checkout), regenerate what moved, update every
+`# target-commit:`. The 7871 set: `angle-max-texture-bytes` and `mallinfo-overflow`
+are the 150 versions restored from `6d7e6ef`; `blink-bindings-pool-size` is the 156
+patch unchanged (its target file is byte-identical in 150 and 156).
+
 ## File format
 
 A `# key: value` preamble, then a `-p0` diff (no `a/` / `b/` prefixes — the same
@@ -45,7 +62,7 @@ Produce the diff with `--no-prefix`, never by hand:
 
 ```bash
 cd <checkout>/chromium/src
-git diff --no-prefix -- path/to/file.cc >> ../../../patches/chromium/my-fix.patch
+git diff --no-prefix -- path/to/file.cc >> ../../../patches/chromium/<branch>/my-fix.patch
 ```
 
 Filenames drive the apply order (sorted), so prefix them (`10-`, `20-`) if two
@@ -72,6 +89,9 @@ resulting archive is published, is tracked in
 
 ## Current patches
 
+The same three patches exist in both sets (`7871/` and `8078/`), each guarded by its own
+branch's commits (ANGLE `8d3c5a8` / `f10470c`, Chromium `25f5b661` / `46876a0c`).
+
 | File | Target | Platform | Summary |
 |---|---|---|---|
 | `mallinfo-overflow.patch` | `.` (Chromium) | Linux only | Legacy glibc `struct mallinfo` has `int` fields; past 2 GiB of renderer heap they wrap negative and `checked_cast<size_t>` CHECK-fails on a bare `ud2` — a silent SIGILL with no log line in an official build. Saturate instead. |
@@ -96,7 +116,7 @@ cd <checkout>/chromium/src/third_party/angle
 # edit both files, then:
 git diff --no-prefix -- src/libANGLE/Caps.h \
     src/libANGLE/renderer/vulkan/vk_renderer.cpp \
-    >> ../../../../patches/chromium/angle-max-texture-bytes.patch
+    >> ../../../../patches/chromium/<branch>/angle-max-texture-bytes.patch
 ```
 
 Upstream is moving on this, so expect the guard to fire on a CEF bump: the
