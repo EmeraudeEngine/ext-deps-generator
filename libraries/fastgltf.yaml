@@ -25,6 +25,21 @@ languages: [c, cxx]
 # of 4 — compiled out of a release build — and Parser::decodeDataUri() never checked it, so any other length made the
 # decoders write past the output buffer (a heap overflow). The patch refuses such a URI (Error::InvalidURI). Upstream
 # candidate.
+#
+# ⚠️ macOS: NO std::pmr MEMORY POOL (2026-12-02, found by a downstream application's packaging check, owner
+# decision: rebuild and replace the macOS sdk12.0 and sdk13.0 archives of v019). fastgltf turns its custom pool on
+# (std::pmr::monotonic_buffer_resource, Parser::resourceAllocator) whenever `__has_include(<memory_resource>)`
+# (include/fastgltf/types.hpp:54), which Apple's SDK satisfies — but Apple's libc++ exports std::pmr only from
+# macOS 14.0, and the SDK does not mark it unavailable below that: everything compiles and links at a 12.0 or 13.0
+# deployment target, then dyld refuses the binary at launch on macOS 12/13 (missing
+# `std::__1::pmr::get_default_resource()` and the `monotonic_buffer_resource` vtable). The option is exported PUBLIC
+# (`FASTGLTF_DISABLE_CUSTOM_MEMORY_POOL=$<BOOL:…>` in fastgltfConfig.cmake), so the archive and its package config
+# must change together: a consumer-side define alone would break the ABI against the prebuilt libfastgltf.a. A
+# consumer that links the RAW archive instead of the `fastgltf::fastgltf` target never sees that definition and must
+# set FASTGLTF_DISABLE_CUSTOM_MEMORY_POOL=1 itself on Apple, or its headers turn the pool back on and see another
+# Parser layout (DependenciesTest does, CMakeLists.txt; the engine's SetupFastGLTF.cmake links the raw archive too).
+# Linux (libstdc++), Windows (MSVC) and the other libc++ builds export pmr: macOS only. Check an archive with
+# `nm -um lib/libfastgltf.a | grep -c pmr` (must be 0).
 depends_on: [simdjson]
 
 cmake_options:
@@ -37,3 +52,8 @@ cmake_options:
   FASTGLTF_ENABLE_TESTS: false
   FASTGLTF_ENABLE_EXAMPLES: false
   FASTGLTF_ENABLE_DOCS: false
+
+platforms:
+  macos:
+    cmake_options:
+      FASTGLTF_DISABLE_CUSTOM_MEMORY_POOL: true

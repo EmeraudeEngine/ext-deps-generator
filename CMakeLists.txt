@@ -218,6 +218,15 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     SIMDJSON_EXCEPTIONS=0
 )
 
+# fastgltf: an ABI matter like SIMDJSON_THREADS_ENABLED above. The macOS archive is built with
+# FASTGLTF_DISABLE_CUSTOM_MEMORY_POOL=ON (Apple's libc++ exports std::pmr only from macOS 14.0,
+# libraries/fastgltf.yaml), which removes the pmr allocator from Parser. Upstream exports it as a
+# PUBLIC definition through fastgltfConfig.cmake; this project links the raw archive, so without the
+# macro its headers would turn the pool back on and see a different Parser than the code it links.
+if(APPLE)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE FASTGLTF_DISABLE_CUSTOM_MEMORY_POOL=1)
+endif()
+
 # oneTBB stamps TBB_USE_DEBUG into its own objects in a Debug build
 # ($<$<CONFIG:DEBUG>:TBB_USE_DEBUG> on its target), and a consumer of the raw archive
 # never sees that PUBLIC definition. The macro adds no data member — it turns on
