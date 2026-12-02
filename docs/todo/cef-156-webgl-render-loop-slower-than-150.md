@@ -38,7 +38,7 @@ multi-cage) +8 to +24 %, macOS (v019, shared cage, Metal backend) +0.9 % — mac
 
 CEF 156 stays the CEF of every consumer meanwhile (owner, 2026-12-01). CEF 150 rebuilt with the 156 options is
 published on `v019` only as a fallback (`AGENTS.md` § CEF, "CEF 150 rebuilt with the 156 options"): linux64 and
-windows64 are there, macOS is postponed.
+windows64 are there, macosarm64 joined them on 2026-12-02, macosx64 is postponed.
 
 ## ⚠️ Traps
 

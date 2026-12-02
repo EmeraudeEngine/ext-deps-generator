@@ -279,6 +279,19 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--gn-define",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help=(
+            "Extra GN argument for this run, repeatable; overrides BASE_GN_DEFINES / "
+            "PLATFORM_GN_DEFINES on the same key. For per-machine or per-run values that "
+            "do not belong in the tables (e.g. mac_sdk_path for CEF 150 on macOS, see "
+            "AGENTS.md § CEF), and for one-variable-per-build trials. No whitespace: "
+            "GN_DEFINES is space-separated."
+        ),
+    )
+    parser.add_argument(
         "--download-dir",
         metavar="PATH",
         help=(
@@ -475,10 +488,30 @@ def check_cross_compile(config: BuildConfig) -> list[str]:
     return errors
 
 
-def build_gn_defines(platform_name: str) -> str:
-    """Merge base + platform GN args into the space-separated GN_DEFINES string."""
+def parse_gn_overrides(values: list[str]) -> tuple[dict[str, str], list[str]]:
+    """Parse --gn-define KEY=VALUE entries into a dict, with one error per bad entry."""
+    overrides: dict[str, str] = {}
+    errors: list[str] = []
+    for value in values:
+        key, sep, val = value.partition("=")
+        if not sep or not key or not val:
+            errors.append(f"--gn-define expects KEY=VALUE, got {value!r}.")
+        elif any(c.isspace() for c in value):
+            errors.append(
+                f"--gn-define {value!r} contains whitespace: GN_DEFINES is space-separated, "
+                "so it would be split into several arguments."
+            )
+        else:
+            overrides[key] = val
+    return overrides, errors
+
+
+def build_gn_defines(platform_name: str, overrides: dict[str, str] | None = None) -> str:
+    """Merge base + platform GN args, then the --gn-define overrides, into the
+    space-separated GN_DEFINES string."""
     merged = dict(BASE_GN_DEFINES)
     merged.update(PLATFORM_GN_DEFINES.get(platform_name, {}))
+    merged.update(overrides or {})
     return " ".join(f"{k}={v}" for k, v in merged.items())
 
 
@@ -814,13 +847,15 @@ def main() -> int:
         errors.append("--sync-only builds nothing: it cannot be combined with --force-build or --archive.")
     if args.sync_only and args.arch == "both":
         errors.append("--sync-only syncs the shared checkout once: use it with a single --arch.")
+    gn_overrides, gn_override_errors = parse_gn_overrides(args.gn_define)
+    errors.extend(gn_override_errors)
     if errors:
         # Both configs can yield the same error: dedupe, preserving order.
         for e in dict.fromkeys(errors):
             print(f"Error: {e}", file=sys.stderr)
         return 1
 
-    gn_defines = build_gn_defines(configs[0].platform_name)
+    gn_defines = build_gn_defines(configs[0].platform_name, gn_overrides)
     env = build_environment(configs[0], gn_defines)
 
     # Local source patches (Chromium, ANGLE, ...). Their mere presence forces
@@ -857,6 +892,8 @@ def main() -> int:
             print(f"                  - {patch.name} -> {patch.target_dir}")
     for cfg in configs:
         print(f"  Output        : {cef_output_root(root_dir)}/cef_binary_<version>_{spotify_platform_token(cfg)}/  (Spotify layout)")
+    if gn_overrides:
+        print(f"  GN overrides  : {' '.join(f'{k}={v}' for k, v in gn_overrides.items())}  (--gn-define)")
     print(f"\n  GN_DEFINES:\n    {gn_defines}\n")
 
     if not confirm_bootstrap(download_dir, args.dry_run):

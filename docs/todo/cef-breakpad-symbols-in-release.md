@@ -73,6 +73,15 @@ the CodeView record and PE header of the binaries inside the published archive (
 (693 474 530 bytes, `597F045F…`) and `*_debug_symbols.zip` (780 848 299 bytes, `60266F73…`) were copied to
 `C:\cef150pc-symbols` on the build machine right after the build (same hashes on both ends), off the checkout.
 
+Done for **CEF 150.0.11+gb887805 rebuilt with the 156 options, macosarm64, in `v019`** (2026-12-02, on the Mac mini,
+`dump_syms` 2.3.9, `dump_syms --store <dir> <name>.dSYM <binary>` per module, each binary/dSYM pair checked by UUID
+first): `…_macosarm64_breakpad_symbols.zip` (63.7 MB, SHA-256 `68d67e44…`) holds Chromium Embedded Framework (id
+`4C4C44E255553144A11BD414AF0788F00`; 395 MB `.sym`: 670 751 FUNC, 662 681 STACK CFI INIT = 98.8 %; 17 s, 3.2 GB RAM),
+libcef_sandbox.dylib, libEGL.dylib, libGLESv2.dylib and libvk_swiftshader.dylib (150 keeps ANGLE beside the framework).
+The `*_release_symbols` dSYMs stay in `<download-dir>/chromium/src/cef/binary_distrib/` on `CEF-MACOS` (the x86_64
+build of the same branch does not wipe them; a branch switch would). The 156 macOS `*_release_symbols.zip` were moved
+to `CEF-MACOS/cef156-symbols/` before the switch to 7871; the 156 `out/` dirs were deleted (owner, 2026-12-02).
+
 ## What remains
 
 - `build_cef.py`, after the distribution is made (or a separate step before publishing): run `dump_syms` on every

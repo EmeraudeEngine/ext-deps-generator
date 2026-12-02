@@ -737,6 +737,7 @@ python build_cef.py --sync-only         # update the checkout to the pinned vers
 python build_cef.py --distrib minimal   # ship-ready, smaller
 python build_cef.py --archive           # also zip the dist folder for publishing
 python build_cef.py --dry-run           # print plan (env, GN_DEFINES, command), build nothing
+python build_cef.py --gn-define KEY=VALUE   # extra GN arg for this run (repeatable), overrides the tables
 python build_cef.py --force-build       # compile an already-synced tree (see note below)
 python build_cef.py --force-update      # re-run gclient revert + sync + runhooks (half-synced checkout, see below)
 python build_cef.py --clean             # remove output/*.cef.* folders (NOT the Chromium checkout)
@@ -914,6 +915,15 @@ python build_cef.py --clean             # remove output/*.cef.* folders (NOT the
      Proven with a dry `read-tree -n -m -u HEAD f10470c…` in ANGLE: exit 128 with
      `ignorecase=false`, 0 with `true`. Not a residue to move away: those files are
      tracked by the current HEAD.
+     **macOS too** (APFS is case-insensitive, and the `CEF-MACOS` checkout comes from
+     the same Linux seed): the CEF 150 rebuild of 2026-12-02 died in the update
+     phase's `gclient sync` on the same ANGLE rename, in the other direction (156's
+     ANGLE has `libxnvctrl`, 150's `8d3c5a8` `libXNVCtrl`); same dry `read-tree`
+     proof (128 / 0). Run `build_cef.py` there with
+     `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.ignorecase GIT_CONFIG_VALUE_0=true`
+     in its environment (the macOS checkout needs neither the CRLF nor the ownership
+     entries). A sync that died there leaves `src` on the target tag: re-run with
+     `--force-update`.
      The third entry answers **"detected dubious ownership"**: NTFS records the
      owner as a SID local to the machine that wrote the files, so on the
      external `CEF-WIN` partition every repository belongs to the PC that seeded
@@ -1027,6 +1037,26 @@ seeded the partition: without elevation `icacls /grant` and `/remove` are refuse
 (created by the current user, no ACE yet) builds — the 156 build on the same partition did. Cure
 chosen: move the old `out/` aside (`<download-dir>/stale-win-2026-12-01/chromium/src/out`, nothing
 deleted) and build from scratch (~8 h for Debug + Release).
+⚠️ **macOS: Chromium 150 needs the macOS 26.5 SDK; Xcode 27's SDK cannot build it** (2026-12-02,
+Xcode 27.2): two incompatibilities, both fixed upstream only after the M150 branch point. (1) From
+SDK 27 on, `<math.h>` includes `<float.h>` under clang modules, and 150's
+`buildtools/third_party/libc++/BUILD.gn` does not let `_DarwinFoundation1` import `_Builtin_float`:
+the first module build fails (`module '_Builtin_float' is needed but has not been provided`;
+Chromium `99cfba998c72a` fixes it, 156 has it). (2) Past that, 150's bundled `ld64.lld` (LLVM
+`20b6ec66`) cannot read the SDK 27 `.tbd` files, which list a new `arm64e.x1` architecture:
+`could not load TAPI file … libSystem.tbd: malformed file … unknown architecture`, then
+`undefined symbol: memcpy` on the first Rust host tool. (2) needs another LLVM, not a source patch,
+so the build points GN at the 26.5 SDK the Command Line Tools still ship, Chromium 150's official
+one (`mac_sdk_official_version`, owner decision 2026-12-02):
+`--gn-define mac_sdk_path=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`. Xcode 27.2 still
+provides the tools (actool, metal). Only the Info.plist's `DTSDKName` / `DTSDKBuild` keep Xcode's
+27.2 (`find_sdk.py` reads them from `xcrun`); the `LC_BUILD_VERSION` sdk field comes from
+`-isysroot`, so 26.5. The v014 150 macOS build used Xcode 26.6 and met neither. Full macOS
+command (Chromium 150's floor is macOS 12.0, `mac_deployment_target` in its `mac_sdk.gni`):
+`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.ignorecase GIT_CONFIG_VALUE_0=true GCLIENT_JOBS=4
+python build_cef.py --branch 7871 --checkout b887805 --arch arm64 --macos-sdk 12.0 --build-type Both
+--archive --download-dir <CEF-MACOS>/cef-chromium --gn-define mac_sdk_path=<the 26.5 SDK>`
+(`GCLIENT_JOBS=4`: `docs/todo/cef-gclient-sync-memory-macos.md`).
 ⚠️ **Same file names as the 150 archives of `v013` (unpatched) and `v014` (patched), different
 content** (owner decision: same name, on `v019`): a consumer that cached a `v014` archive under
 that name keeps it silently. Purge the cached `cef_binary_150.0.11+gb887805+chromium-150.0.7871.115_*`
@@ -1043,8 +1073,8 @@ Measured before publishing (linux64, 2026-12-01): the 156 options cost nothing o
 |---|---|
 | `linux64` | on `v019` with its `_breakpad_symbols.zip` (built and published 2026-12-01; URL download re-hashed identical): 811 256 508 bytes, SHA-256 `d5511ef1a98ccbb86f2bad60233c57152d42cf7227ee225dc947779e318df4ed`; Release `libcef.so` BuildID `929d63aa5717569bc41d02789cf514f87bb445cb` (`v014`: `28749ab5…`), Debug `2f3d9902e0a0575b8d4e376abe0599d086d7126c`; Chromium `25f5b661`, ANGLE `8d3c5a8`, 3 patches applied; `_breakpad_symbols.zip` 35 344 123 bytes, SHA-256 `a5dc1ca7e615383b359f121b8f42e9106f3bd4b96258466d57da165b4266e583` (libcef, libEGL, libGLESv2, libvk_swiftshader) |
 | `windows64` | on `v019` with its `_breakpad_symbols.zip` (built and published 2026-12-01; URL download re-hashed identical; Windows build machine, full build in a fresh `out/` after the ACL trap above, 9 h 19 for Debug + Release, multi-cage, args.gn read: `v8_enable_pointer_compression=true`, `v8_enable_pointer_compression_shared_cage=false`, `v8_enable_sandbox=false`; Chromium `25f5b661`, ANGLE `8d3c5a8`, CEF `b8878052`, 3 patches applied): 347 036 343 bytes, SHA-256 `639033334abf61b9ead7bb222acf4c8bffb9c85dbe230dbfdce17f8b590a9b41`; `_breakpad_symbols.zip` 63 808 802 bytes, SHA-256 `cd1955c9dd99d73ba332b71207f815d452f391de311b7d5429bcc99f4ac07581`, 9 modules each dumped from its binary with the PDB beside it, every id and `INFO CODE_ID` re-read from the shipped binary's CodeView record (identical); libcef.dll id `207505242FC165A14C4C44205044422E1`, code id `6A4D3F4D11B65000`, 611 396 FUNC, 525 718 STACK CFI INIT; `libEGL` / `libGLESv2` present; `d3dcompiler_47.dll` / `dxil.dll` (Microsoft redistributables, no PDB in `release_symbols`) not dumped. `*_release_symbols.zip` (693 474 530 bytes, `597F045F…`) and `*_debug_symbols.zip` (780 848 299 bytes, `60266F73…`) copied off the checkout on the build machine |
-| `macosx64` | to build — postponed (owner, 2026-12-01: the Mac is needed for other work); copy the 156 dSYMs out of `binary_distrib` first |
-| `macosarm64` | to build — postponed (owner, 2026-12-01: the Mac is needed for other work); copy the 156 dSYMs out of `binary_distrib` first |
+| `macosx64` | to build — postponed (owner, 2026-12-02: the Intel build comes later). Started 2026-12-02 with the macosarm64 settings (`--arch x86_64`, same `--gn-define mac_sdk_path=…`) and stopped ~40 min into Debug: `out/Debug_GN_x64` is kept, so the next run resumes incrementally. The 156 dSYMs are already off the checkout (`CEF-MACOS/cef156-symbols/`); the 150 arm64 ones stay in `binary_distrib` (same branch, nothing wipes them) |
+| `macosarm64` | on `v019` with its `_breakpad_symbols.zip` (built and published 2026-12-02; URL download re-hashed identical; Mac mini M6 16 GB, Xcode 27.2 tools against the CLT's macOS 26.5 SDK — see the macOS SDK trap above —, shared V8 cage, `SISO_LIMITS=local=6`, from scratch: Debug ~2 h 50, Release ~2 h 20; Chromium `25f5b661`, ANGLE `8d3c5a8`, CEF `b8878052`, the 3 patches of `7871/` applied; args.gn read: `v8_enable_pointer_compression=true`, `v8_enable_pointer_compression_shared_cage=true`, `v8_enable_sandbox=false`, `mac_sdk_path` = the 26.5 SDK): `.tar.bz2` 292 163 840 bytes, SHA-256 `9db81527e15d683428d0e235a36d60cf864cbb68120ed1d3d397975bf8e2b945`; framework and the four dylibs `minos 12.0`, `sdk 26.5`; `libEGL` / `libGLESv2` present (150 keeps ANGLE beside the framework); Release framework UUID `4C4C44E2-5555-3144-A11B-D414AF0788F0` (= its dSYM), Debug `4C4C4431-5555-3144-A156-BC6BC0A2563B`. `_breakpad_symbols.zip` 63 659 020 bytes, SHA-256 `68d67e447807c6b4b1109389cbe56a483d290a27e07d74740cd40682675b3694` (framework, libcef_sandbox, libEGL, libGLESv2, libvk_swiftshader, each binary/dSYM pair checked by UUID; framework 670 751 FUNC, 662 681 STACK CFI INIT = 98.8 %, like the v014 set). The 156 `out/` dirs were deleted first (owner, 2026-12-02) and the 156 `*_release_symbols.zip` moved to `CEF-MACOS/cef156-symbols/` |
 
 Per-OS command (same pins everywhere — `DEFAULT_CEF_BRANCH=8078`,
 `DEFAULT_CEF_CHECKOUT=e603d97`; `mallinfo-overflow` is inert outside glibc):
